@@ -5,13 +5,18 @@ using UnityEngine.TestTools;
 
 namespace ITKamianets.Engine.Account.PlayTests
 {
-	/// <summary>Talks to the real Firebase project once: makes a throwaway guest, refreshes it, restores it and deletes it again. Run on purpose, it needs the internet.</summary>
+	/// <summary>Talks to a real Firebase project once (named by environment variables): makes a throwaway guest, refreshes it, restores it and deletes it again. Run on purpose, it needs the internet.</summary>
 	public class LiveGuestTests
 	{
 		[UnityTest]
 		[Explicit("Creates and deletes one real anonymous user in the Firebase project.")]
 		public IEnumerator A_guest_signs_in_refreshes_restores_and_is_deleted()
 		{
+			// The project comes from the environment (a test project, never production): ITKP_FIREBASE_API_KEY and ITKP_FIREBASE_PROJECT.
+			var key = System.Environment.GetEnvironmentVariable("ITKP_FIREBASE_API_KEY");
+			var project = System.Environment.GetEnvironmentVariable("ITKP_FIREBASE_PROJECT");
+			if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(project)) Assert.Ignore("Set ITKP_FIREBASE_API_KEY and ITKP_FIREBASE_PROJECT to a test Firebase project.");
+			GameAccount.Config = FirebaseConfig.Create(key, project, null);
 			GameAccount.ResetForTests();
 			var signIn = GameAccount.SignInAsGuestAsync();
 			yield return new WaitUntil(() => signIn.IsCompleted);

@@ -138,10 +138,14 @@ namespace ITKamianets.Engine.Account.Tests
 			var before = GameAccount.Config;
 			try
 			{
-				GameAccount.Config = new FirebaseConfig { ApiKey = "k" };
+				GameAccount.Config = new FirebaseConfig { ApiKey = "k", ProjectId = "p" };
 				Assert.IsFalse(GameAccount.GoogleAvailable);
-				GameAccount.Config = new FirebaseConfig { ApiKey = "k", GoogleDesktopClientId = "id" };
+				GameAccount.Config = new FirebaseConfig { ApiKey = "k", ProjectId = "p", GoogleDesktopClientId = "id" };
 				Assert.IsTrue(GameAccount.GoogleAvailable);
+				GameAccount.Config = new FirebaseConfig { GoogleDesktopClientId = "id" };
+				Assert.IsFalse(GameAccount.GoogleAvailable, "no project set: accounts are not configured");
+				GameAccount.Config = null;
+				Assert.IsFalse(GameAccount.IsConfigured);
 			}
 			finally
 			{

@@ -24,7 +24,22 @@ namespace ITKamianets.Engine.Account
 		const string KeyEmail = "account.email";
 		const string KeyAnonymous = "account.anonymous";
 
-		public static FirebaseConfig Config { get; set; } = FirebaseConfig.Temnorid;
+		static FirebaseConfig _config = new FirebaseConfig();
+
+		/// <summary>
+		/// The game's Firebase project. Empty until the game sets it (for example with <see cref="FirebaseConfig.Create"/>); until then
+		/// <see cref="IsConfigured"/> is false, sign-in answers "not set up" and the game plays offline.
+		/// </summary>
+		public static FirebaseConfig Config
+		{
+			get => _config;
+			set => _config = value ?? new FirebaseConfig();
+		}
+
+		/// <summary>True once the game has set a Firebase project.</summary>
+		public static bool IsConfigured => _config.IsConfigured;
+
+		const string NotConfigured = "Accounts are not set up for this game.";
 
 		public static bool IsSignedIn => !string.IsNullOrEmpty(Uid);
 		public static string Uid { get; private set; } = "";
@@ -41,7 +56,7 @@ namespace ITKamianets.Engine.Account
 			get
 			{
 #if UNITY_STANDALONE || UNITY_EDITOR
-				return !string.IsNullOrEmpty(Config.GoogleDesktopClientId);
+				return IsConfigured && !string.IsNullOrEmpty(Config.GoogleDesktopClientId);
 #else
 				return false;
 #endif
@@ -113,7 +128,7 @@ namespace ITKamianets.Engine.Account
 
 		static async Task<bool> RefreshOnceAsync()
 		{
-			if (string.IsNullOrEmpty(_refreshToken)) return false;
+			if (string.IsNullOrEmpty(_refreshToken) || !IsConfigured) return false;
 			var session = _session;
 			var (ok, status, text) = await Post(FirebaseRest.RefreshUrl(Config.ApiKey), FirebaseRest.RefreshBody(_refreshToken), "application/x-www-form-urlencoded");
 			// Signed out (or in as someone else) while this was on its way: the answer is for a session that no longer exists.
@@ -232,6 +247,12 @@ namespace ITKamianets.Engine.Account
 		static async Task<bool> Run(Func<Task<string>> work)
 		{
 			if (Busy) return false;
+			if (!IsConfigured)
+			{
+				LastError = NotConfigured;
+				Changed?.Invoke();
+				return false;
+			}
 			Busy = true;
 			LastError = "";
 			Changed?.Invoke();

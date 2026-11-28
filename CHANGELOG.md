@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 Fixes from the November 2026 code review:
 
@@ -9,6 +9,9 @@ Fixes from the November 2026 code review:
 - `CancelSignIn()` gives up a Google sign-in waiting for the browser; the local listener ignores requests without the matching `state`.
 - The saved refresh token is encrypted with DPAPI on Windows (`TokenProtector`); old plain tokens are still read.
 - Firestore error answers and the lord profile are read with shape checks. README: the OAuth client file is not secret inside a build.
+- **Breaking:** `GameAccount.Config` starts empty (`IsConfigured` false, sign-in answers "not set up") until the game sets its project with `FirebaseConfig.Create(apiKey, projectId)`. `FirebaseConfig.Temnorid` and `LordProfile` moved to `temnorid-shell`.
+- The live guest test reads its Firebase project from `ITKP_FIREBASE_API_KEY` and `ITKP_FIREBASE_PROJECT`.
+- Engine dependencies are declared in `package.json`, so a registry resolves the whole tree.
 
 ## 0.2.0
 

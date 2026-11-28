@@ -15,20 +15,23 @@ namespace ITKamianets.Engine.Account
 		public string GoogleDesktopClientId = "";
 		public string GoogleDesktopClientSecret = "";
 
+		/// <summary>True when an API key and a project are set. Without them every call answers "not configured" and the game plays offline.</summary>
+		public bool IsConfigured => !string.IsNullOrEmpty(ApiKey) && !string.IsNullOrEmpty(ProjectId);
+
 		/// <summary>
-		/// The project Lords uses, so a lord signs in to the same account in every game. The Google Desktop client is read from
-		/// <c>Assets/Resources/account-oauth.json</c> (the JSON Google lets you download for the client); that file stays out of git, so
-		/// the secret is never published, and the builds made on this machine carry it. Without the file there is no Google button.
+		/// A configuration for a game's own Firebase project, with the Google Desktop client read from a <c>Resources</c> text asset
+		/// (by default <c>Assets/Resources/account-oauth.json</c>, the JSON Google lets you download for the client). Without that
+		/// file there is no Google button. Call it from a game's setup, not from a static initializer.
 		/// </summary>
-		public static FirebaseConfig Temnorid
+		public static FirebaseConfig Create(string apiKey, string projectId, string oauthResource = "account-oauth")
 		{
-			get
+			var config = new FirebaseConfig { ApiKey = apiKey ?? "", ProjectId = projectId ?? "" };
+			if (!string.IsNullOrEmpty(oauthResource))
 			{
-				var config = new FirebaseConfig { ApiKey = "AIzaSyDwqmZvJj599VIRrgQ6CCXKHSmwzqEeG7o", ProjectId = "temnorid-arena" };
-				var file = Resources.Load<TextAsset>("account-oauth");
+				var file = Resources.Load<TextAsset>(oauthResource);
 				if (file != null) OauthFile.Apply(file.text, config);
-				return config;
 			}
+			return config;
 		}
 	}
 

@@ -1,6 +1,6 @@
 # 3d-unity-account
 
-The player's account for Temnorid games: the same Firebase account Lords uses, so a lord is the same person in every game.
+The player's account for games on the IT Kamianets 3D Engine: a Firebase user (guest or Google), over REST, in the game's own Firebase project. Temnorid games get the shared Lords project from `temnorid-shell`.
 
 ### Logic
 
@@ -10,15 +10,15 @@ The player's account for Temnorid games: the same Firebase account Lords uses, s
 - **Google (Windows):** `SignInWithGoogleAsync()` opens the browser, Google redirects to a one-shot listener on `127.0.0.1`, the code is exchanged (PKCE) for a Google ID token, and Firebase signs the player in with it. If the device already has a guest, the guest becomes the Google account and keeps its uid, so progress is not lost.
 - **Restore:** `RestoreAsync()` brings back the last player from saved tokens (`EngineStorage`) and refreshes them. `GetIdTokenAsync()` returns a valid ID token for other Firebase calls, refreshed when it is about to expire.
 - Offline is normal: the remembered player shows at once and the game plays on.
-- `GoogleAvailable` is true when the game has the Google Desktop OAuth client: the JSON Google lets you download for the client, as `Assets/Resources/account-oauth.json` (every game git-ignores it, so it stays out of the repositories). It is not secret in a build: every Windows build made on that machine carries it, and anyone with the build can read it. Google treats installed-app secrets this way, and PKCE protects the sign-in itself. Phone builds do not need it (Google is not offered there yet), so leave it out of them. Keep one copy at `~/.temnorid/google-oauth-desktop.json`; `ShellSceneKit.BuildBoot` copies it into the game when the game's `.gitignore` covers the file, and never overwrites a different copy unless asked. The saved refresh token is encrypted for the Windows user (DPAPI) on Windows. Android and iOS need their own OAuth clients (Android: package name and SHA-1; iOS: client id) and a native sign-in step, so on phones only the guest is offered for now.
+- `GoogleAvailable` is true when the game has the Google Desktop OAuth client: the JSON Google lets you download for the client, as `Assets/Resources/account-oauth.json` (every game git-ignores it, so it stays out of the repositories). It is not secret in a build: every Windows build made on that machine carries it, and anyone with the build can read it. Google treats installed-app secrets this way, and PKCE protects the sign-in itself. Phone builds do not need it (Google is not offered there yet), so leave it out of them. Keep one copy at the path `ShellSceneKit.OauthSourcePath` names (`~/.itkp/google-oauth-desktop.json` by default); `ShellSceneKit.BuildBoot` copies it into the game when the game's `.gitignore` covers the file, and never overwrites a different copy unless asked. The saved refresh token is encrypted for the Windows user (DPAPI) on Windows. Android and iOS need their own OAuth clients (Android: package name and SHA-1; iOS: client id) and a native sign-in step, so on phones only the guest is offered for now.
 
-`FirebaseConfig.Temnorid` holds the web configuration of the Lords project (`temnorid-arena`). It is public configuration, the same as on the Lords site; access is decided by the Firestore rules, not by the key.
+`GameAccount.Config` starts empty: a game sets its project with `FirebaseConfig.Create(apiKey, projectId)` (the web configuration is public; access is decided by the Firestore rules, not by the key). Until then `IsConfigured` is false, sign-in answers "not set up" and the game plays offline. The Lords project and `LordProfile` live in `temnorid-shell`.
 
 ### Firestore
 
 `FirestoreClient.ForAccount()` reads and patches documents as the signed-in player, over REST: the project is `GameAccount.Config.ProjectId`, the ID token `GameAccount.GetIdTokenAsync()` (sent as a bearer token, never logged).
 
-- `GetAsync("users/{uid}/progress/lords")` gives a `FirestoreDocument` (its `UpdateTime`, its fields as plain Newtonsoft JSON).
+- `GetAsync("users/{uid}/progress/...")` gives a `FirestoreDocument` (its `UpdateTime`, its fields as plain Newtonsoft JSON).
 - `PatchAsync(path, data, fieldPaths, updateTime)` changes only the named top-level fields (`updateMask.fieldPaths`) of an **existing** document; with `updateTime` the write fails with `FirestoreStatus.Conflict` if the document has changed since it was read, and without it `currentDocument.exists=true` still stops the patch from creating the document.
 - `FirestoreRest` converts Firestore's typed values (`integerValue`, `doubleValue`, `mapValue`, `arrayValue`, `timestampValue`, ...) to and from `JToken`, and builds the addresses and bodies as pure functions.
 - Statuses are words (`Ok`, `NotFound`, `Conflict`, `Denied`, `Failed`); messages never contain the answer's text or the document address, which hold uids.
