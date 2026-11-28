@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 
 namespace ITKamianets.Engine.Account
 {
@@ -34,7 +35,10 @@ namespace ITKamianets.Engine.Account
 			if (!GameAccount.IsSignedIn || string.IsNullOrEmpty(GameAccount.Uid)) return null;
 			var result = await FirestoreClient.ForAccount().GetAsync("users/" + GameAccount.Uid + "/progress/lords");
 			if (!result.Ok || result.Document == null) return null;
-			return result.Document.Data["lord"]?[field]?.ToString();
+			// Only an object holds fields; anything else saved under "lord" means no lord.
+			if (!(result.Document.Data?["lord"] is JObject lord)) return null;
+			var value = lord[field];
+			return value != null && value.Type == JTokenType.String ? value.Value<string>() : null;
 		}
 	}
 }

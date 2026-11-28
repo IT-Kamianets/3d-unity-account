@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using ITKamianets.Engine.Core;
 using UnityEngine;
@@ -53,6 +54,10 @@ namespace ITKamianets.Engine.Account
 		static string _refreshToken = "";
 		static DateTime _expires = DateTime.MinValue;
 		static bool _restored;
+		// Bumped whenever the session is dropped (sign-out, refusal, reset). Answers that arrive for an older session are ignored.
+		static int _session;
+		static Task<bool> _refreshing;
+		static CancellationTokenSource _signInCancel;
 
 		// ---------------------------------------------------------------- restoring
 
@@ -62,8 +67,15 @@ namespace ITKamianets.Engine.Account
 			if (_restored) return;
 			_restored = true;
 			var storage = EngineStorage.Current;
-			_refreshToken = storage.GetString(KeyRefresh, "");
+			var stored = storage.GetString(KeyRefresh, "");
+			_refreshToken = TokenProtector.Unprotect(stored);
 			if (string.IsNullOrEmpty(_refreshToken)) return;
+			// A token saved in plain text by an older version is saved protected from now on.
+			if (TokenProtector.IsPlain(stored) && TokenProtector.Available)
+			{
+				storage.SetString(KeyRefresh, TokenProtector.Protect(_refreshToken));
+				storage.Save();
+			}
 
 			// Show who it was straight away, even before the network answers.
 			Uid = storage.GetString(KeyUid, "");
@@ -83,15 +95,38 @@ namespace ITKamianets.Engine.Account
 			return await RefreshAsync() ? _idToken : null;
 		}
 
+		/// <summary>One refresh at a time: callers that ask while one is running share its answer.</summary>
 		static async Task<bool> RefreshAsync()
 		{
+			if (_refreshing != null) return await _refreshing;
+			var refresh = RefreshOnceAsync();
+			_refreshing = refresh;
+			try
+			{
+				return await refresh;
+			}
+			finally
+			{
+				if (_refreshing == refresh) _refreshing = null;
+			}
+		}
+
+		static async Task<bool> RefreshOnceAsync()
+		{
 			if (string.IsNullOrEmpty(_refreshToken)) return false;
-			var (ok, text) = await Post(FirebaseRest.RefreshUrl(Config.ApiKey), FirebaseRest.RefreshBody(_refreshToken), "application/x-www-form-urlencoded");
+			var session = _session;
+			var (ok, status, text) = await Post(FirebaseRest.RefreshUrl(Config.ApiKey), FirebaseRest.RefreshBody(_refreshToken), "application/x-www-form-urlencoded");
+			// Signed out (or in as someone else) while this was on its way: the answer is for a session that no longer exists.
+			if (session != _session) return false;
 			var response = ok ? AuthResponse.Parse(text) : null;
 			if (response == null || string.IsNullOrEmpty(response.Token))
 			{
-				// Offline keeps the remembered player; a refusal means the account is gone, so start clean.
-				if (!ok && text != null && text.Contains("TOKEN_EXPIRED") || text != null && text.Contains("USER_NOT_FOUND")) ForgetLocal();
+				// Offline keeps the remembered player; a refusal means the session is over, so start clean.
+				if (!ok && FirebaseRest.RefreshEndsSession(status, text))
+				{
+					ForgetLocal();
+					Changed?.Invoke();
+				}
 				return false;
 			}
 			Adopt(response, null);
@@ -106,7 +141,9 @@ namespace ITKamianets.Engine.Account
 			if (IsSignedIn) return true;
 			return await Run(async () =>
 			{
-				var (ok, text) = await Post(FirebaseRest.SignUpUrl(Config.ApiKey), FirebaseRest.AnonymousBody(), "application/json");
+				var session = _session;
+				var (ok, _, text) = await Post(FirebaseRest.SignUpUrl(Config.ApiKey), FirebaseRest.AnonymousBody(), "application/json");
+				if (session != _session) return "Sign-in was cancelled.";
 				var response = ok ? AuthResponse.Parse(text) : null;
 				if (response == null || string.IsNullOrEmpty(response.Token)) return Describe(text, "Could not reach the account service.");
 				Adopt(response, true);
@@ -124,13 +161,38 @@ namespace ITKamianets.Engine.Account
 #if UNITY_STANDALONE || UNITY_EDITOR
 			return await Run(async () =>
 			{
-				var idToken = await GoogleIdTokenAsync();
+				_signInCancel?.Dispose();
+				_signInCancel = new CancellationTokenSource();
+				var cancel = _signInCancel.Token;
+				var session = _session;
+
+				var idToken = await GoogleIdTokenAsync(cancel);
+				if (cancel.IsCancellationRequested || session != _session) return "Google sign-in was cancelled.";
 				if (string.IsNullOrEmpty(idToken)) return LastError.Length > 0 ? LastError : "Google sign-in was cancelled.";
 
-				var link = IsSignedIn && IsGuest ? await GetIdTokenAsync() : null;
-				var (ok, text) = await Post(FirebaseRest.SignInWithIdpUrl(Config.ApiKey), FirebaseRest.IdpBody(idToken, link), "application/json");
+				// A guest links Google to its own uid. Without a fresh guest token the link cannot be made, and signing in
+				// unlinked would silently leave the guest's progress behind, so stop instead.
+				string link = null;
+				if (IsSignedIn && IsGuest)
+				{
+					link = await GetIdTokenAsync();
+					if (session != _session) return "Google sign-in was cancelled.";
+					if (string.IsNullOrEmpty(link)) return "Could not reach the account service to keep your guest progress. Try again when you are online.";
+				}
+
+				var (ok, _, text) = await Post(FirebaseRest.SignInWithIdpUrl(Config.ApiKey), FirebaseRest.IdpBody(idToken, link), "application/json");
+				if (cancel.IsCancellationRequested || session != _session) return "Google sign-in was cancelled.";
 				var response = ok ? AuthResponse.Parse(text) : null;
-				if (response == null || string.IsNullOrEmpty(response.Token)) return Describe(text, "Google sign-in was refused.");
+
+				// The Google account already belongs to another player: sign in to that account. The guest stays behind.
+				if (link != null && (FirebaseRest.IsAlreadyLinked(text) || FirebaseRest.IsAlreadyLinked(response?.errorMessage)))
+				{
+					(ok, _, text) = await Post(FirebaseRest.SignInWithIdpUrl(Config.ApiKey), FirebaseRest.IdpBody(idToken), "application/json");
+					if (cancel.IsCancellationRequested || session != _session) return "Google sign-in was cancelled.";
+					response = ok ? AuthResponse.Parse(text) : null;
+				}
+
+				if (response == null || string.IsNullOrEmpty(response.Token)) return Describe(response?.errorMessage ?? text, "Google sign-in was refused.");
 				Adopt(response, false);
 				return null;
 			});
@@ -143,8 +205,18 @@ namespace ITKamianets.Engine.Account
 		/// <summary>Forgets this device's session. The Firebase user stays; signing in again brings it back.</summary>
 		public static void SignOut()
 		{
+			CancelSignIn();
 			ForgetLocal();
 			Changed?.Invoke();
+		}
+
+		/// <summary>
+		/// Gives up a Google sign-in that is waiting for the browser. The pending <see cref="SignInWithGoogleAsync"/> returns false
+		/// with "cancelled", and an answer that still arrives is ignored. Call it when the player picks Guest or goes Back.
+		/// </summary>
+		public static void CancelSignIn()
+		{
+			_signInCancel?.Cancel();
 		}
 
 		/// <summary>Deletes the Firebase user itself. Used by tests that create a throwaway guest, and available to a "delete my account" button.</summary>
@@ -152,7 +224,7 @@ namespace ITKamianets.Engine.Account
 		{
 			var token = await GetIdTokenAsync();
 			if (token == null) return false;
-			var (ok, _) = await Post(FirebaseRest.DeleteUrl(Config.ApiKey), FirebaseRest.IdTokenBody(token), "application/json");
+			var (ok, _, _) = await Post(FirebaseRest.DeleteUrl(Config.ApiKey), FirebaseRest.IdTokenBody(token), "application/json");
 			if (ok) SignOut();
 			return ok;
 		}
@@ -192,7 +264,7 @@ namespace ITKamianets.Engine.Account
 			if (guest.HasValue) IsGuest = guest.Value;
 
 			var storage = EngineStorage.Current;
-			storage.SetString(KeyRefresh, _refreshToken);
+			storage.SetString(KeyRefresh, TokenProtector.Protect(_refreshToken));
 			storage.SetString(KeyUid, Uid);
 			storage.SetString(KeyName, DisplayName);
 			storage.SetString(KeyEmail, Email);
@@ -203,6 +275,7 @@ namespace ITKamianets.Engine.Account
 
 		static void ForgetLocal()
 		{
+			_session++;
 			_idToken = "";
 			_refreshToken = "";
 			_expires = DateTime.MinValue;
@@ -230,6 +303,7 @@ namespace ITKamianets.Engine.Account
 		public static void SimulateRestartForTests()
 		{
 			_restored = false;
+			_session++;
 			_idToken = "";
 			_refreshToken = "";
 			_expires = DateTime.MinValue;
@@ -250,7 +324,7 @@ namespace ITKamianets.Engine.Account
 
 		// ---------------------------------------------------------------- http
 
-		static async Task<(bool ok, string text)> Post(string url, string body, string contentType)
+		static async Task<(bool ok, long status, string text)> Post(string url, string body, string contentType)
 		{
 			using (var request = new UnityWebRequest(url, "POST"))
 			{
@@ -261,13 +335,13 @@ namespace ITKamianets.Engine.Account
 				await request.SendWebRequest();
 				var text = request.downloadHandler != null ? request.downloadHandler.text : "";
 				var ok = request.result == UnityWebRequest.Result.Success;
-				return (ok, ok ? text : string.IsNullOrEmpty(text) ? request.error : text);
+				return (ok, request.responseCode, ok ? text : string.IsNullOrEmpty(text) ? request.error : text);
 			}
 		}
 
 #if UNITY_STANDALONE || UNITY_EDITOR
 		/// <summary>Google's installed-app flow: the browser signs in, Google redirects to a one-shot listener on this machine, and the code is exchanged for an ID token.</summary>
-		static async Task<string> GoogleIdTokenAsync()
+		static async Task<string> GoogleIdTokenAsync(CancellationToken cancel)
 		{
 			var verifier = FirebaseRest.NewVerifier();
 			var state = FirebaseRest.NewVerifier();
@@ -289,28 +363,41 @@ namespace ITKamianets.Engine.Account
 
 				Application.OpenURL(FirebaseRest.GoogleAuthUrl(Config.GoogleDesktopClientId, redirect, FirebaseRest.Challenge(verifier), state));
 
-				var waiting = listener.GetContextAsync();
-				var first = await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMinutes(3)));
-				if (first != waiting) { LastError = "Google sign-in timed out."; return null; }
+				// Requests without our state (a browser prefetch, another page, someone probing the port) are answered and ignored.
+				var deadline = Task.Delay(TimeSpan.FromMinutes(3), cancel);
+				string code, error;
+				while (true)
+				{
+					var waiting = listener.GetContextAsync();
+					var first = await Task.WhenAny(waiting, deadline);
+					if (first != waiting)
+					{
+						LastError = cancel.IsCancellationRequested ? "Google sign-in was cancelled." : "Google sign-in timed out.";
+						return null;
+					}
 
-				var context = await waiting;
-				var query = context.Request.QueryString;
-				var code = query["code"];
-				var error = query["error"];
-				var answer = Encoding.UTF8.GetBytes("<html><body style=\"font-family:sans-serif;background:#121111;color:#eee;text-align:center;padding-top:20vh\"><h2>"
-					+ (code != null && query["state"] == state ? "Signed in. You can close this window and go back to the game." : "Sign-in did not finish. You can close this window.")
-					+ "</h2></body></html>");
-				context.Response.ContentType = "text/html; charset=utf-8";
-				context.Response.OutputStream.Write(answer, 0, answer.Length);
-				context.Response.Close();
+					var context = await waiting;
+					var query = context.Request.QueryString;
+					var ours = query["state"] == state;
+					code = ours ? query["code"] : null;
+					error = ours ? query["error"] : null;
+					var answer = Encoding.UTF8.GetBytes("<html><body style=\"font-family:sans-serif;background:#121111;color:#eee;text-align:center;padding-top:20vh\"><h2>"
+						+ (ours && code != null ? "Signed in. You can close this window and go back to the game." : "Sign-in did not finish. You can close this window.")
+						+ "</h2></body></html>");
+					context.Response.ContentType = "text/html; charset=utf-8";
+					context.Response.OutputStream.Write(answer, 0, answer.Length);
+					context.Response.Close();
+					if (ours) break;
+				}
 
-				if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code) || query["state"] != state)
+				if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
 				{
 					LastError = error == "access_denied" ? "Google sign-in was cancelled." : "Google sign-in did not finish.";
 					return null;
 				}
+				if (cancel.IsCancellationRequested) { LastError = "Google sign-in was cancelled."; return null; }
 
-				var (ok, text) = await Post(FirebaseRest.GoogleTokenUrl, FirebaseRest.GoogleExchangeBody(Config.GoogleDesktopClientId, Config.GoogleDesktopClientSecret, code, verifier, redirect), "application/x-www-form-urlencoded");
+				var (ok, _, text) = await Post(FirebaseRest.GoogleTokenUrl, FirebaseRest.GoogleExchangeBody(Config.GoogleDesktopClientId, Config.GoogleDesktopClientSecret, code, verifier, redirect), "application/x-www-form-urlencoded");
 				var response = ok ? AuthResponse.Parse(text) : null;
 				if (response == null || string.IsNullOrEmpty(response.id_token))
 				{

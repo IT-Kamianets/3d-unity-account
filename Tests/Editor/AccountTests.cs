@@ -46,6 +46,40 @@ namespace ITKamianets.Engine.Account.Tests
 		}
 
 		[Test]
+		public void The_saved_refresh_token_is_protected_and_old_plain_tokens_still_read()
+		{
+			var stored = TokenProtector.Protect("refresh-123");
+			Assert.AreEqual("refresh-123", TokenProtector.Unprotect(stored));
+			if (TokenProtector.Available) StringAssert.DoesNotContain("refresh-123", stored);
+			Assert.AreEqual("plain-token", TokenProtector.Unprotect("plain-token"), "a token saved by an older version");
+			Assert.IsTrue(TokenProtector.IsPlain("plain-token"));
+			Assert.AreEqual("", TokenProtector.Unprotect("dpapi:not-base64!"), "an unreadable token is no token");
+		}
+
+		[Test]
+		public void A_google_account_that_belongs_to_another_player_is_recognised()
+		{
+			Assert.IsTrue(FirebaseRest.IsAlreadyLinked("{\"error\":{\"code\":400,\"message\":\"FEDERATED_USER_ID_ALREADY_LINKED\"}}"));
+			Assert.IsTrue(FirebaseRest.IsAlreadyLinked("EMAIL_EXISTS"));
+			Assert.IsTrue(FirebaseRest.IsAlreadyLinked(AuthResponse.Parse("{\"errorMessage\":\"FEDERATED_USER_ID_ALREADY_LINKED\"}").errorMessage),
+				"signInWithIdp with returnIdpCredential reports it in a 200 answer without a token");
+			Assert.IsFalse(FirebaseRest.IsAlreadyLinked("INVALID_IDP_RESPONSE"));
+			Assert.IsFalse(FirebaseRest.IsAlreadyLinked(null));
+		}
+
+		[TestCase(400, "{\"error\":{\"message\":\"TOKEN_EXPIRED\"}}", true)]
+		[TestCase(400, "{\"error\":{\"message\":\"INVALID_REFRESH_TOKEN\"}}", true)]
+		[TestCase(400, "{\"error\":{\"message\":\"USER_DISABLED\"}}", true)]
+		[TestCase(400, "", true)]
+		[TestCase(0, "Cannot resolve destination host", false)]
+		[TestCase(503, "Service Unavailable", false)]
+		[TestCase(500, "", false)]
+		public void Only_a_refusal_ends_the_saved_session(long status, string text, bool ends)
+		{
+			Assert.AreEqual(ends, FirebaseRest.RefreshEndsSession(status, text));
+		}
+
+		[Test]
 		public void The_google_exchange_carries_the_verifier_and_the_secret_only_when_there_is_one()
 		{
 			var body = FirebaseRest.GoogleExchangeBody("cid", "sec", "the code", "ver", "http://127.0.0.1:5/");

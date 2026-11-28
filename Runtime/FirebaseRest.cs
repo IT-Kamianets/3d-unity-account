@@ -84,6 +84,8 @@ namespace ITKamianets.Engine.Account
 		public string refresh_token;
 		public string expires_in;
 		public string user_id;
+		// signInWithIdp with returnIdpCredential answers 200 with this instead of a token when the Google account belongs to another user
+		public string errorMessage;
 		// Google token exchange error
 		public string error;
 		public string error_description;
@@ -162,6 +164,26 @@ namespace ITKamianets.Engine.Account
 			var body = new StringBuilder("{\"postBody\":\"").Append(post).Append("\",\"requestUri\":\"http://localhost\",\"returnSecureToken\":true,\"returnIdpCredential\":true");
 			if (!string.IsNullOrEmpty(linkIdToken)) body.Append(",\"idToken\":\"").Append(linkIdToken).Append('"');
 			return body.Append('}').ToString();
+		}
+
+		/// <summary>
+		/// True when Firebase refused to link a guest because the Google account already belongs to another player
+		/// (<c>FEDERATED_USER_ID_ALREADY_LINKED</c>, <c>EMAIL_EXISTS</c>, <c>CREDENTIAL_ALREADY_IN_USE</c>). The player then signs in to that account.
+		/// </summary>
+		public static bool IsAlreadyLinked(string text)
+		{
+			if (string.IsNullOrEmpty(text)) return false;
+			return text.Contains("FEDERATED_USER_ID_ALREADY_LINKED") || text.Contains("EMAIL_EXISTS") || text.Contains("CREDENTIAL_ALREADY_IN_USE");
+		}
+
+		/// <summary>
+		/// True when the token service's answer means the saved session is over (any 400: expired, revoked, disabled, deleted user,
+		/// bad token) or the user is gone. Being offline (status 0) or a server error (5xx) keeps the session for a later try.
+		/// </summary>
+		public static bool RefreshEndsSession(long status, string text)
+		{
+			if (status == 400) return true;
+			return !string.IsNullOrEmpty(text) && (text.Contains("USER_NOT_FOUND") || text.Contains("USER_DISABLED"));
 		}
 
 		public static string IdTokenBody(string idToken) => "{\"idToken\":\"" + idToken + "\"}";

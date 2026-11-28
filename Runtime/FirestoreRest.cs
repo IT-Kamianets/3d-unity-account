@@ -243,7 +243,10 @@ namespace ITKamianets.Engine.Account
 			{
 				var root = ParseJson(text);
 				if (root is JArray array && array.Count > 0) root = array[0];
-				return root?["error"]?["status"]?.Value<string>() ?? "";
+				// Guard every step: an answer of an unexpected shape (a string, a list, a string "error") has no status.
+				if (!(root is JObject rootObject) || !(rootObject["error"] is JObject error)) return "";
+				var status = error["status"];
+				return status != null && status.Type == JTokenType.String ? status.Value<string>() : "";
 			}
 			catch (JsonException)
 			{

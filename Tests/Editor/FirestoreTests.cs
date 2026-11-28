@@ -9,6 +9,18 @@ namespace ITKamianets.Engine.Account.Tests
 	/// <summary>Firestore's typed values and requests. Nothing here reaches the network: the client gets a fake sender.</summary>
 	public class FirestoreTests
 	{
+		[TestCase("{\"error\":{\"status\":\"NOT_FOUND\"}}", "NOT_FOUND")]
+		[TestCase("[{\"error\":{\"status\":\"FAILED_PRECONDITION\"}}]", "FAILED_PRECONDITION")]
+		[TestCase("\"just text\"", "")]
+		[TestCase("{\"error\":\"denied\"}", "")]
+		[TestCase("{\"error\":{\"status\":{\"nested\":1}}}", "")]
+		[TestCase("[1,2]", "")]
+		[TestCase("not json", "")]
+		public void Error_answers_of_any_shape_give_a_status_or_nothing(string text, string expected)
+		{
+			Assert.AreEqual(expected, FirestoreRest.ErrorStatus(text));
+		}
+
 		[Test]
 		public void Plain_values_become_typed_values_and_back()
 		{
