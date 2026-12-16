@@ -1,9 +1,10 @@
-# 3d-unity-core: agent guide
+# 3d-unity-account: agent guide
 
 `IT-Kamianets/3d-unity-account` is the Unity package `com.itkamianets.3d-unity-account` (UPM, git URL install, never
-on npm): the foundation of the IT-Kamianets 3D Engine (3D ITKP). Read `AI.md` for the API and traps, then
-`CONTRIBUTING.md`. Rule order: workspace `../../AGENTS.md`, `../roadmap.md`, `../../app/AGENTS.md` section 12
-(the release discipline of `@wawjs` packages, adapted here), then this file.
+on npm): the player's account of the IT-Kamianets 3D Engine (3D ITKP), a Firebase guest or Google sign-in over REST.
+Read `AI.md` for the API and traps, then `CONTRIBUTING.md`. Rule order: workspace `../../AGENTS.md`,
+`../roadmap.md`, `../../app/AGENTS.md` section 12 (the release discipline of `@wawjs` packages, adapted here),
+then this file.
 
 ## Rules
 
