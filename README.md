@@ -2,6 +2,26 @@
 
 The player's account for games on the IT Kamianets 3D Engine: a Firebase user (guest or Google), over REST, in the game's own Firebase project. Temnorid games get the shared Lords project from `temnorid-shell`.
 
+### Install
+
+In Unity open Window > Package Manager > + > Add package from git URL and enter the URL with the version tag:
+
+```text
+https://github.com/IT-Kamianets/3d-unity-account.git#v<version>
+```
+
+or add it to `Packages/manifest.json` of the game (pin a tag, never a branch):
+
+```json
+{
+  "dependencies": {
+    "com.itkamianets.3d-unity-account": "https://github.com/IT-Kamianets/3d-unity-account.git#v0.3.0"
+  }
+}
+```
+
+The versions are the tags `v0.3.0`, `v0.4.0` and so on, listed on the [releases page](https://github.com/IT-Kamianets/3d-unity-account/releases) with their changelog. Unity needs 6000.6 or newer. The package needs `com.itkamianets.3d-unity-core`.
+
 ### Logic
 
 `GameAccount` (static) talks to Firebase Authentication through its REST API, so there is no Firebase SDK and it behaves the same on Windows, Android and iOS.
