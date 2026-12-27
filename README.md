@@ -20,7 +20,7 @@ or add it to `Packages/manifest.json` of the game (pin a tag, never a branch):
 }
 ```
 
-The versions are the tags `v0.3.0`, `v0.4.0` and so on, listed on the [releases page](https://github.com/IT-Kamianets/3d-unity-account/releases) with their changelog. Unity needs 6000.6 or newer. The package needs `com.itkamianets.3d-unity-core`.
+The versions are the tags `v0.3.0`, `v0.4.0` and so on, listed on the [releases page](https://github.com/IT-Kamianets/3d-unity-account/releases) with their changelog. Unity needs 6000.7 or newer. The package needs `com.itkamianets.3d-unity-core`.
 
 ### Logic
 

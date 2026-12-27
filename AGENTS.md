@@ -29,7 +29,7 @@ then this file.
   together with its `.meta`.
 - **The root `package.json` is the UPM manifest.** Keep it free of `scripts`, `devDependencies` and
   `workspaces`. The Node toolchain (Changesets) is in `.release/package.json`; `node_modules` exists only there.
-- **Unity cannot run in CI.** Compile and run the Test Runner in Unity 6000.6 yourself, and say in the pull
+- **Unity cannot run in CI.** Compile and run the Test Runner in Unity 6000.7 yourself, and say in the pull
   request what you ran. Never claim CI verified C#.
 - Code style follows the existing files (tabs, `ITKamianets.Engine.Account` namespace). No em dash in any text.
 
