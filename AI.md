@@ -3,7 +3,7 @@
 `com.itkamianets.3d-unity-account` is the player's account for games on the IT-Kamianets 3D Engine: a Firebase user
 (guest or Google) over the Firebase REST API, with no Firebase SDK, plus a small Firestore REST client. Namespace
 `ITKamianets.Engine.Account`, assembly `ITKamianets.Engine.Account` (Runtime only, references
-`ITKamianets.Engine.Core`, uses Newtonsoft.Json). Depends on `com.itkamianets.3d-unity-core`. Unity 6000.6. Version in
+`ITKamianets.Engine.Core`, uses Newtonsoft.Json). Depends on `com.itkamianets.3d-unity-core`. Unity 6000.7. Version in
 `package.json`.
 
 ## Public API by file
@@ -49,7 +49,7 @@
 
 CI does not run Unity (no license): C# is not compiled and `Tests/` do not run there. CI checks the changeset,
 `package.json`, the `.meta` pairs and the release step. Compile and run the Test Runner (EditMode and PlayMode)
-in Unity 6000.6 before opening a pull request and say so in it.
+in Unity 6000.7 before opening a pull request and say so in it.
 
 ## Releasing
 
